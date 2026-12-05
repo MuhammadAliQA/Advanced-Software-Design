@@ -1,0 +1,399 @@
+openapi: "3.1.0"
+info:
+  title: Hotel Booking API
+  version: "1.6.0"
+  description: |
+    P12c — Mehmonxona bronlash API. Bron saga orqali hold, charge va confirm
+    bosqichlaridan o'tadi; tasdiq xati transactional outbox orqali yetkaziladi.
+    Har bir yangi bron uchun 120 EUR/kecha olinadi.
+
+servers:
+  - url: http://localhost:5080
+
+paths:
+  /rooms/available:
+    get:
+      operationId: search_available_rooms
+      summary: Bo'sh xonalarni qidirish
+      description: |
+        Berilgan muddatga bo'sh bo'lgan xonalar ro'yxatini qaytaradi.
+        P08: natija 30 soniyaga Redis da keshlanadi.
+      parameters:
+        - name: check_in
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: "2026-11-12"
+          description: Kirish sanasi (YYYY-MM-DD)
+        - name: check_out
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            example: "2026-11-14"
+          description: Chiqish sanasi (YYYY-MM-DD)
+      responses:
+        "200":
+          description: Bo'sh xonalar ro'yxati
+          headers:
+            Hotel-Read-From:
+              description: Cache miss holatida javob bergan ma'lumotlar bazasi.
+              schema:
+                type: string
+                enum: [primary, replica]
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Room"
+              example:
+                - number: "R7"
+                  type: "Standard"
+                - number: "R8"
+                  type: "Deluxe"
+        "400":
+          description: Noto'g'ri sanalar (check_out ≤ check_in)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /reservations:
+    post:
+      operationId: create_reservation
+      summary: Xona bron qilish
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Bir xil kalit va so'rov qayta yuborilsa, birinchi bron javobi qaytariladi.
+          schema:
+            type: string
+            maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationRequest"
+      responses:
+        "201":
+          description: Bron qabul qilindi
+          headers:
+            Set-Cookie:
+              description: Yozgan foydalanuvchining keyingi o'qishlarini 5 soniya primary'ga yuboradi.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReservationResponse"
+        "400":
+          description: Noto'g'ri sanalar
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Xona topilmadi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Xona bu muddatga band
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "402":
+          description: Depozit rad etildi yoki mehmon hisobida mablag' yetarli emas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: |
+            Saga bosqichi aniqlanmagan yoki refund muvaffaqiyatsiz tugagan.
+            `GET /sagas/stuck` operatorning recovery in-tray ro'yxatini beradi.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Idempotency-Key boshqa bron so'rovi uchun ishlatilgan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /reservations/{reservation_id}:
+    get:
+      operationId: read_reservation
+      summary: Bron tafsilotlarini ko'rish
+      description: Replica o'qishi mumkin; yangi yozuv egasi 5 soniya primary'dan o'qiydi.
+      parameters:
+        - name: reservation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "R101"
+      responses:
+        "200":
+          description: Bron tafsilotlari
+          headers:
+            Hotel-Read-From:
+              description: Javob bergan ma'lumotlar bazasi.
+              schema:
+                type: string
+                enum: [primary, replica]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingPage"
+        "404":
+          description: Bron topilmadi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+    delete:
+      operationId: cancel_reservation
+      summary: Bronni bekor qilish
+      parameters:
+        - name: reservation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: "R101"
+      responses:
+        "204":
+          description: Bekor qilindi
+          headers:
+            Set-Cookie:
+              description: Yozgan foydalanuvchining keyingi o'qishlarini 5 soniya primary'ga yuboradi.
+              schema:
+                type: string
+        "404":
+          description: Bron topilmadi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /reservations/{reservation_id}/special-request:
+    put:
+      operationId: edit_special_request
+      summary: Version vector bilan maxsus so'rovni tahrirlash
+      parameters:
+        - name: reservation_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpecialRequestEdit"
+      responses:
+        "200":
+          description: Tahrir saqlandi
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpecialRequestResult"
+        "404":
+          description: Bron topilmadi
+        "409":
+          description: Eski tahrir yoki bir vaqtdagi to'qnashuv
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /sagas/stuck:
+    get:
+      operationId: list_stuck_sagas
+      summary: Refund rad etilgan sagalarni ko'rish
+      responses:
+        "200":
+          description: Operator ko'rib chiqishi kerak bo'lgan sagalar
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [reservation_id, status, detail]
+                  properties:
+                    reservation_id:
+                      type: string
+                    status:
+                      type: string
+                      enum: [Stuck]
+                    detail:
+                      type: string
+
+  /stats:
+    get:
+      operationId: get_stats
+      summary: "P08: DB so'rovlari statistikasi"
+      description: |
+        O'lchov uchun: app ishga tushgandan beri PostgreSQL so'rovlari soni
+        va kesh holati.
+      responses:
+        "200":
+          description: Statistika
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Stats"
+
+components:
+  schemas:
+    Room:
+      type: object
+      required: [number, type]
+      properties:
+        number:
+          type: string
+          example: "R7"
+        type:
+          type: string
+          example: "Standard"
+
+    ReservationRequest:
+      type: object
+      required: [guest_name, guest_email, room_number, check_in, check_out]
+      properties:
+        guest_name:
+          type: string
+          example: "Maya"
+        guest_email:
+          type: string
+          format: email
+          example: "maya@example.com"
+        room_number:
+          type: string
+          example: "R7"
+        check_in:
+          type: string
+          format: date
+          example: "2026-11-12"
+        check_out:
+          type: string
+          format: date
+          example: "2026-11-14"
+
+    ReservationResponse:
+      type: object
+      required: [reservation_id, guest_name, room_number, check_in, check_out]
+      properties:
+        reservation_id:
+          type: string
+          example: "R101"
+        guest_name:
+          type: string
+          example: "Maya"
+        room_number:
+          type: string
+          example: "R7"
+        check_in:
+          type: string
+          format: date
+          example: "2026-11-12"
+        check_out:
+          type: string
+          format: date
+          example: "2026-11-14"
+
+    BookingPage:
+      type: object
+      required: [id, guestName, room, checkIn, checkOut, status]
+      properties:
+        id:
+          type: string
+          example: "R101"
+        guestName:
+          type: string
+          example: "Maya"
+        room:
+          type: string
+          example: "R7"
+        checkIn:
+          type: string
+          format: date
+        checkOut:
+          type: string
+          format: date
+        status:
+          type: string
+          enum: [Pending, Confirmed, Cancelled]
+
+    SpecialRequestEdit:
+      type: object
+      required: [machine_id, special_request, version]
+      properties:
+        machine_id:
+          type: string
+          enum: [A, B]
+        special_request:
+          type: string
+          maxLength: 500
+        version:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 0
+
+    SpecialRequestResult:
+      type: object
+      required: [special_request, version]
+      properties:
+        special_request:
+          type: string
+        version:
+          type: object
+          additionalProperties:
+            type: integer
+
+    Stats:
+      type: object
+      required: [db_query_count, cache_enabled, notificationsAccepted, notificationsRejected, notificationsCompleted, notificationsQueued]
+      properties:
+        db_query_count:
+          type: integer
+          description: "App ishga tushgandan beri PostgreSQL so'rovlari soni"
+          example: 2000
+        cache_enabled:
+          type: boolean
+          description: "Redis keshi ulanganmi"
+          example: true
+        notificationsAccepted:
+          type: integer
+          description: Navbat qabul qilgan xabarlar.
+        notificationsRejected:
+          type: integer
+          description: Navbat to'lganida rad etilgan xabarlar; bron baribir qabul qilinadi.
+        notificationsCompleted:
+          type: integer
+          description: Yuborish tugagan xabarlar.
+        notificationsQueued:
+          type: integer
+          description: Hozir navbatda kutayotgan xabarlar.
+
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail:
+          type: string
+          example: "R7 bu muddatga band"

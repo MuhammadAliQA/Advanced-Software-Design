@@ -1,0 +1,104 @@
+services:
+  db:
+    image: postgres:18
+    command:
+      - postgres
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - max_slot_wal_keep_size=1GB
+    environment:
+      POSTGRES_DB: hotel
+      POSTGRES_USER: hotel
+      POSTGRES_PASSWORD: hotel
+    ports:
+      - "${HOTEL_DB_PORT:-5432}:5432"
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./db/migrate_p12b.sql:/docker-entrypoint-initdb.d/migrate_p12b.sql:ro
+      - ./db/migrate_p12c.sql:/docker-entrypoint-initdb.d/migrate_p12c.sql:ro
+      - ./db/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - hotel-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hotel -d hotel"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  replica:
+    image: postgres:18
+    user: postgres
+    environment:
+      PGPASSWORD: hotel
+    command:
+      - bash
+      - -c
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          until pg_basebackup -h db -U hotel -D "$$PGDATA" -R -X stream -S replica --checkpoint=fast; do
+            echo "waiting for primary database"
+            rm -rf "$$PGDATA"
+            sleep 1
+          done
+        fi
+        exec postgres
+    ports:
+      - "5433:5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - replica-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hotel -d hotel"]
+      interval: 2s
+      timeout: 3s
+      retries: 120
+
+  cache:
+    image: redis:8
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  broker:
+    image: redis:8
+    command: redis-server --appendonly yes --appendfsync always
+    ports:
+      - "6380:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - broker-data:/data
+
+  payments:
+    image: postgres:18
+    command: postgres
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: hotel
+      POSTGRES_PASSWORD: hotel
+    ports:
+      - "${HOTEL_PAYMENTS_PORT:-5434}:5432"
+    volumes:
+      - ./db/payments.sql:/docker-entrypoint-initdb.d/payments.sql:ro
+      - ./db/migrate_payments_p12c.sql:/docker-entrypoint-initdb.d/migrate_payments_p12c.sql:ro
+      - payments-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hotel -d payments"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+volumes:
+  hotel-data:
+  replica-data:
+  payments-data:
+  broker-data:
