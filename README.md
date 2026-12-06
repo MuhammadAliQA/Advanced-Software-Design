@@ -1,8 +1,4 @@
-# Mehmonxona bronlash tizimi — shaxsiy qo‘llanma
-
-Bu README loyihani o‘zim tez tushunish, ishga tushirish va tekshirish uchun yozilgan. Loyiha Python’da mehmonxona xonalarini qidirish va bronlash API’si bo‘lib, oddiy CRUD’dan tashqari ma’lumotlar bazasi izchilligi, parallel bronlar, qayta yuboriladigan so‘rovlar, read-replica va saga/outbox kabi arxitektura mavzularini ham namoyish qiladi.
-
-> **Holati:** 2026-12-06 kuni 53 ta pytest testi (Docker integratsiyasi bilan), 10 ta unittest va 3 ta import-chegara tekshiruvi muvaffaqiyatli o‘tgan. Docker Desktop va Compose orqali PostgreSQL hamda Redis xizmatlari ishlatiladi.
+# Mehmonxona bronlash tizimi 
 
 ## Mundarija
 
