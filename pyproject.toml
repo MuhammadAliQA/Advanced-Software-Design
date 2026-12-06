@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.27",   # test client uchun
     "pytest>=8",
     "import-linter>=2.1",
+    "httpx2>=2.18.0",
 ]
 
 [tool.pytest.ini_options]

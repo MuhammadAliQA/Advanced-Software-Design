@@ -7,6 +7,28 @@ ALTER TABLE reservations
     ADD COLUMN IF NOT EXISTS special_request TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS version_vector JSONB NOT NULL DEFAULT '{}'::jsonb;
 
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+    key TEXT PRIMARY KEY,
+    request_hash TEXT NOT NULL,
+    reservation_id TEXT REFERENCES reservations(id)
+);
+
+CREATE SEQUENCE IF NOT EXISTS reservation_ids START WITH 101;
+SELECT setval(
+    'reservation_ids',
+    GREATEST(
+        COALESCE(
+            (SELECT MAX(substring(id FROM 2)::BIGINT)
+             FROM reservations WHERE id ~ '^R[0-9]+$'),
+            100
+        ),
+        (SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END
+         FROM reservation_ids),
+        100
+    ),
+    TRUE
+);
+
 DO $$
 BEGIN
     IF NOT EXISTS (

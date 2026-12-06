@@ -7,6 +7,8 @@ services:
       - hba_file=/etc/postgresql/pg_hba.conf
       - -c
       - max_slot_wal_keep_size=1GB
+      - -c
+      - max_prepared_transactions=10
     environment:
       POSTGRES_DB: hotel
       POSTGRES_USER: hotel
@@ -41,7 +43,7 @@ services:
             sleep 1
           done
         fi
-        exec postgres
+        exec postgres -c max_prepared_transactions=10
     ports:
       - "5433:5432"
     depends_on:
@@ -80,7 +82,10 @@ services:
 
   payments:
     image: postgres:18
-    command: postgres
+    command:
+      - postgres
+      - -c
+      - max_prepared_transactions=10
     environment:
       POSTGRES_DB: payments
       POSTGRES_USER: hotel

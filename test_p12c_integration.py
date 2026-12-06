@@ -29,11 +29,11 @@ pytestmark = pytest.mark.skipif(
 
 HOTEL_DSN = os.getenv(
     "HOTEL_P12C_TEST_DATABASE_DSN",
-    "host=localhost port=5434 dbname=hotel user=hotel password=hotel",
+    "host=localhost port=5432 dbname=hotel user=hotel password=hotel",
 )
 PAYMENTS_DSN = os.getenv(
     "HOTEL_P12C_TEST_PAYMENTS_DSN",
-    "host=localhost port=5435 dbname=payments user=hotel password=hotel",
+    "host=localhost port=5434 dbname=payments user=hotel password=hotel",
 )
 BROKER_URL = os.getenv("HOTEL_P12C_TEST_BROKER_URL", "redis://localhost:6380/0")
 
